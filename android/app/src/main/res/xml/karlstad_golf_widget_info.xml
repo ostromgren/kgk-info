@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_description"
+    android:configure="se.karlstadgk.kgkinfo.KarlstadGolfWidgetConfigureActivity"
+    android:initialKeyguardLayout="@layout/karlstad_golf_widget"
+    android:initialLayout="@layout/karlstad_golf_widget"
+    android:minHeight="45dp"
+    android:minResizeHeight="45dp"
+    android:minResizeWidth="180dp"
+    android:minWidth="180dp"
+    android:previewLayout="@layout/karlstad_golf_widget"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable"/>
