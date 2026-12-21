@@ -1,14 +1,21 @@
 <resources>
     <string name="app_name">KGK Info</string>
     <string name="widget_title">KARLSTAD GK</string>
-    <string name="widget_description">Dagens 18 och 9 hål samt shopens öppettider idag.</string>
+    <string name="widget_description">Dagens banstatus, väder där du är och shopens öppettider.</string>
     <string name="widget_today_18">DAGENS 18</string>
     <string name="widget_today_9">DAGENS 9</string>
     <string name="widget_shop_today">Shop idag</string>
+    <string name="widget_weather_heading">VÄDER · SNITT</string>
+    <string name="widget_weather_source">MET Norway</string>
+    <string name="widget_weather_location_required">Aktivera plats i appen</string>
+    <string name="widget_sunset">Solnedgång %1$s</string>
     <string name="widget_settings_title">KGK Info</string>
     <string name="widget_settings_description">Anpassa din widget</string>
     <string name="widget_transparency">Bakgrundens transparens</string>
     <string name="widget_transparency_value">%1$d%%</string>
+    <string name="widget_icon_style">Väderikoner</string>
+    <string name="widget_icon_style_app">Rena ikoner</string>
+    <string name="widget_icon_style_emoji">Emoji</string>
     <string name="widget_save">Spara widget</string>
     <string name="widget_cancel">Avbryt</string>
     <string name="widget_save_error">Kunde inte spara widgetinställningen.</string>

@@ -74,6 +74,36 @@
         android:layout_height="48dp"
         android:max="80"/>
 
+    <TextView
+        android:id="@+id/widget_icon_style_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:fontFamily="sans-serif-medium"
+        android:text="@string/widget_icon_style"
+        android:textColor="#FF1F2937"
+        android:textSize="16sp"/>
+
+    <RadioGroup
+        android:id="@+id/widget_icon_style_group"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <RadioButton
+            android:id="@+id/widget_icon_style_app"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/widget_icon_style_app"
+            android:textColor="#FF1F2937"/>
+
+        <RadioButton
+            android:id="@+id/widget_icon_style_emoji"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/widget_icon_style_emoji"
+            android:textColor="#FF1F2937"/>
+    </RadioGroup>
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

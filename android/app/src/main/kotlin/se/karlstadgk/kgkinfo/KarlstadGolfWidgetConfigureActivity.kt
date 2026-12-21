@@ -12,6 +12,8 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -52,11 +54,21 @@ class KarlstadGolfWidgetConfigureActivity : Activity() {
         )
         val valueLabel = findViewById<TextView>(R.id.widget_transparency_value)
         val seekBar = findViewById<SeekBar>(R.id.widget_transparency_seekbar)
+        val iconStyleGroup = findViewById<RadioGroup>(R.id.widget_icon_style_group)
         seekBar.progress = preferences.getInt(
             "transparency_$appWidgetId",
             DEFAULT_WIDGET_TRANSPARENCY,
         )
             .coerceIn(0, seekBar.max)
+        iconStyleGroup.check(
+            if (preferences.getString("icon_style_$appWidgetId", DEFAULT_WIDGET_ICON_STYLE) ==
+                WIDGET_ICON_STYLE_EMOJI
+            ) {
+                R.id.widget_icon_style_emoji
+            } else {
+                R.id.widget_icon_style_app
+            },
+        )
         updateLabel(valueLabel, seekBar.progress)
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
@@ -72,6 +84,14 @@ class KarlstadGolfWidgetConfigureActivity : Activity() {
         findViewById<Button>(R.id.widget_save).setOnClickListener {
             val saved = preferences.edit()
                 .putInt("transparency_$appWidgetId", seekBar.progress)
+                .putString(
+                    "icon_style_$appWidgetId",
+                    if (iconStyleGroup.checkedRadioButtonId == R.id.widget_icon_style_emoji) {
+                        WIDGET_ICON_STYLE_EMOJI
+                    } else {
+                        WIDGET_ICON_STYLE_APP
+                    },
+                )
                 .commit()
             if (!saved) {
                 Toast.makeText(this, R.string.widget_save_error, Toast.LENGTH_LONG).show()
@@ -123,6 +143,14 @@ class KarlstadGolfWidgetConfigureActivity : Activity() {
             progressTintList = ColorStateList.valueOf(primary)
             thumbTintList = ColorStateList.valueOf(primary)
         }
+        val iconStyleGroup = findViewById<RadioGroup>(R.id.widget_icon_style_group)
+        for (index in 0 until iconStyleGroup.childCount) {
+            (iconStyleGroup.getChildAt(index) as? RadioButton)?.apply {
+                buttonTintList = ColorStateList.valueOf(primary)
+                setTextColor(onSurface)
+            }
+        }
+        findViewById<TextView>(R.id.widget_icon_style_label).setTextColor(onSurface)
         findViewById<Button>(R.id.widget_cancel).setTextColor(primary)
         findViewById<Button>(R.id.widget_save).apply {
             backgroundTintList = ColorStateList.valueOf(primary)
