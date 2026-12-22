@@ -369,6 +369,102 @@ void main() {
     );
   });
 
+  test('service retries transient failures and succeeds', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_weatherChannel, (call) async {
+          if (call.method == 'weatherLocationStatus') {
+            return {'latitude': null, 'longitude': null};
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_weatherChannel, null),
+    );
+
+    var forecastAttempts = 0;
+    var sunsetAttempts = 0;
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/complete')) {
+        forecastAttempts += 1;
+        if (forecastAttempts < 2) return http.Response('', 503);
+        return http.Response(
+          jsonEncode({
+            'properties': {
+              'timeseries': [_sample(DateTime(2026, 6, 20, 14), 12, 'rain')],
+            },
+          }),
+          200,
+        );
+      }
+      sunsetAttempts += 1;
+      if (sunsetAttempts < 3) return http.Response('', 502);
+      return http.Response(
+        '{"properties":{"sunset":{"time":"2026-06-20T21:42:00+02:00"}}}',
+        200,
+      );
+    });
+    addTearDown(client.close);
+    final service = WeatherForecastService(
+      client: client,
+      locationChannel: _weatherChannel,
+      retryDelay: Duration.zero,
+    );
+    addTearDown(service.dispose);
+
+    final bundle = await service.fetch(now: DateTime(2026, 6, 20, 15));
+
+    expect(forecastAttempts, 2);
+    expect(sunsetAttempts, 3);
+    expect(bundle.golfClub.forecast!.periods[0].averageTemperatureC, 12);
+    expect(bundle.golfClub.forecast!.sunset, '21:42');
+    expect(bundle.golfClub.errorMessage, isNull);
+  });
+
+  test('service keeps forecast when sunset returns non-retryable error', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_weatherChannel, (call) async {
+          if (call.method == 'weatherLocationStatus') {
+            return {'latitude': null, 'longitude': null};
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_weatherChannel, null),
+    );
+
+    var sunsetAttempts = 0;
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/complete')) {
+        return http.Response(
+          jsonEncode({
+            'properties': {
+              'timeseries': [_sample(DateTime(2026, 6, 20, 14), 12, 'rain')],
+            },
+          }),
+          200,
+        );
+      }
+      sunsetAttempts += 1;
+      return http.Response('', 404);
+    });
+    addTearDown(client.close);
+    final service = WeatherForecastService(
+      client: client,
+      locationChannel: _weatherChannel,
+      retryDelay: Duration.zero,
+    );
+    addTearDown(service.dispose);
+
+    final bundle = await service.fetch(now: DateTime(2026, 6, 20, 15));
+
+    expect(sunsetAttempts, 1);
+    expect(bundle.golfClub.forecast!.periods[0].averageTemperatureC, 12);
+    expect(bundle.golfClub.forecast!.sunset, isNull);
+    expect(bundle.golfClub.errorMessage, isNull);
+  });
+
   testWidgets('shows forecasts for the phone and Karlstad GK', (tester) async {
     final forecast = WeatherForecast(
       periods: [

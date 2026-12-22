@@ -91,15 +91,16 @@ class KarlstadGolfWidgetProvider : AppWidgetProvider() {
                 val component = ComponentName(context, KarlstadGolfWidgetProvider::class.java)
                 val widgetIds = manager.getAppWidgetIds(component)
                 if (widgetIds.isNotEmpty()) {
+                    val isRetry = intent.getBooleanExtra("is_retry", false)
                     val refreshHour = intent.getIntExtra("refresh_hour", -1)
                     refreshWidgets(
                         context,
                         manager,
                         widgetIds,
                         goAsync(),
-                        includeClubData = shouldSyncGolfAtHour(refreshHour),
+                        includeClubData = !isRetry && shouldSyncGolfAtHour(refreshHour),
                     )
-                    scheduleDailyRefresh(context)
+                    if (!isRetry) scheduleDailyRefresh(context)
                 }
             }
             Intent.ACTION_BOOT_COMPLETED,
@@ -195,6 +196,64 @@ class KarlstadGolfWidgetProvider : AppWidgetProvider() {
             (refreshHours + legacyRefreshHours).forEach { hour ->
                 cancelRefreshAlarm(context, alarmManager, hour)
             }
+            cancelRetryRefresh(context)
+        }
+
+        private fun scheduleRetryRefresh(context: Context) {
+            val component = ComponentName(context, KarlstadGolfWidgetProvider::class.java)
+            if (AppWidgetManager.getInstance(context).getAppWidgetIds(component).isEmpty()) return
+
+            val preferences = context.getSharedPreferences(
+                WIDGET_DATA_PREFERENCES,
+                Context.MODE_PRIVATE,
+            )
+            val attempt = preferences.getInt(PREF_WEATHER_RETRY_COUNT, 0)
+            if (attempt >= RETRY_DELAYS_MS.size) {
+                Log.w(TAG, "Skipping weather retry; max retry attempts ($attempt) reached.")
+                return
+            }
+            val delayMillis = RETRY_DELAYS_MS[attempt]
+            preferences.edit().putInt(PREF_WEATHER_RETRY_COUNT, attempt + 1).apply()
+
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val operation = retryRefreshPendingIntent(context, PendingIntent.FLAG_UPDATE_CURRENT)
+                ?: return
+            val triggerAtMillis = System.currentTimeMillis() + delayMillis
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMillis,
+                    operation,
+                )
+            } else {
+                alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, operation)
+            }
+            Log.i(TAG, "Scheduled weather retry #${attempt + 1} in ${delayMillis / 1000}s.")
+        }
+
+        private fun cancelRetryRefresh(context: Context) {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val operation = retryRefreshPendingIntent(context, PendingIntent.FLAG_NO_CREATE)
+            if (operation != null) {
+                alarmManager.cancel(operation)
+                operation.cancel()
+            }
+            context.getSharedPreferences(WIDGET_DATA_PREFERENCES, Context.MODE_PRIVATE)
+                .edit()
+                .remove(PREF_WEATHER_RETRY_COUNT)
+                .apply()
+        }
+
+        private fun retryRefreshPendingIntent(context: Context, flags: Int): PendingIntent? {
+            val intent = Intent(context, KarlstadGolfWidgetProvider::class.java)
+                .setAction(ACTION_DAILY_REFRESH)
+                .putExtra("is_retry", true)
+            return PendingIntent.getBroadcast(
+                context,
+                RETRY_REFRESH_REQUEST_CODE,
+                intent,
+                flags or PendingIntent.FLAG_IMMUTABLE,
+            )
         }
 
         internal fun ensureBackgroundLocationUpdates(context: Context) {
@@ -259,7 +318,7 @@ class KarlstadGolfWidgetProvider : AppWidgetProvider() {
             executor.execute {
                 try {
                     val coordinates = coordinatesOverride ?: (try {
-                        await(checkNotNull(locationUpdate))
+                        await(checkNotNull(locationUpdate), timeoutSeconds = 6L)
                     } catch (error: Exception) {
                         Log.e(TAG, "Could not refresh the phone location.", error)
                         WeatherLocation.saved(context)
@@ -269,13 +328,23 @@ class KarlstadGolfWidgetProvider : AppWidgetProvider() {
                             weatherService.downloadForecast(location)
                         }
                     }
-                    val sunsetData = coordinates?.takeIf { location ->
+                    val savedSunsetTime = preferences.getString("sunset_time", null)
+                    val needsSunset = coordinates != null && (
                         preferences.getString("sunset_date", null) != localDate ||
-                            preferences.getString("sunset_location", null) != location.cacheKey
-                    }?.let { location ->
-                        executor.submit<String> {
+                            !WeatherLocation.isNearby(
+                                preferences.getString("sunset_location", null),
+                                coordinates,
+                            ) ||
+                            savedSunsetTime.isNullOrBlank() ||
+                            savedSunsetTime == "–"
+                        )
+                    val sunsetData = if (needsSunset) {
+                        val location = checkNotNull(coordinates)
+                        executor.submit<String?> {
                             weatherService.downloadSunset(localDate, location)
                         }
+                    } else {
+                        null
                     }
                     clubData?.let { future ->
                         try {
@@ -291,6 +360,8 @@ class KarlstadGolfWidgetProvider : AppWidgetProvider() {
                     if (coordinates == null) {
                         Log.w(TAG, "No phone location is available for the weather forecast.")
                     } else {
+                        var weatherFailed = false
+                        var sunsetFailed = false
                         try {
                             saveWeather(
                                 context,
@@ -300,19 +371,32 @@ class KarlstadGolfWidgetProvider : AppWidgetProvider() {
                                 await(checkNotNull(weatherData)),
                             )
                         } catch (error: Exception) {
+                            weatherFailed = true
                             Log.e(TAG, "Could not refresh the weather forecast.", error)
                         }
                         sunsetData?.let { future ->
                             try {
-                                saveSunset(
-                                    context,
-                                    localDate,
-                                    coordinates.cacheKey,
-                                    await(future),
-                                )
+                                val sunsetTime = await(future)
+                                if (sunsetTime != null) {
+                                    saveSunset(
+                                        context,
+                                        localDate,
+                                        coordinates.cacheKey,
+                                        sunsetTime,
+                                    )
+                                } else {
+                                    sunsetFailed = true
+                                    Log.w(TAG, "MET Norway sunset response had no sunset time.")
+                                }
                             } catch (error: Exception) {
+                                sunsetFailed = true
                                 Log.e(TAG, "Could not refresh sunset time.", error)
                             }
+                        }
+                        if (weatherFailed || sunsetFailed) {
+                            scheduleRetryRefresh(context)
+                        } else {
+                            cancelRetryRefresh(context)
                         }
                     }
                 } finally {
@@ -342,9 +426,9 @@ class KarlstadGolfWidgetProvider : AppWidgetProvider() {
             )
         }
 
-        private fun <T> await(future: Future<T>): T {
+        private fun <T> await(future: Future<T>, timeoutSeconds: Long = 10L): T {
             return try {
-                future.get(9, TimeUnit.SECONDS)
+                future.get(timeoutSeconds, TimeUnit.SECONDS)
             } catch (error: Exception) {
                 future.cancel(true)
                 if (error is InterruptedException) Thread.currentThread().interrupt()
@@ -498,8 +582,10 @@ class KarlstadGolfWidgetProvider : AppWidgetProvider() {
                 ?.let(WidgetWeatherParser::decodeSamples)
                 .orEmpty()
                 .takeIf {
-                    preferences.getString("weather_location_key", null) ==
-                        coordinates.cacheKey
+                    WeatherLocation.isNearby(
+                        preferences.getString("weather_location_key", null),
+                        coordinates,
+                    )
                 }
                 .orEmpty()
             val mergedSamples = WidgetWeatherParser.mergeSamplesForUpcomingWindows(
@@ -586,7 +672,10 @@ class KarlstadGolfWidgetProvider : AppWidgetProvider() {
             val coordinates = WeatherLocation.saved(context)
             val hasLocation = coordinates != null
             val weatherMatchesLocation = coordinates != null &&
-                preferences.getString("weather_location_key", null) == coordinates.cacheKey
+                WeatherLocation.isNearby(
+                    preferences.getString("weather_location_key", null),
+                    coordinates,
+                )
             val useAppIcons = widgetPreferences.getString(
                 "icon_style_$appWidgetId",
                 DEFAULT_WIDGET_ICON_STYLE,
@@ -660,16 +749,22 @@ class KarlstadGolfWidgetProvider : AppWidgetProvider() {
                     },
                 )
             }
+            val savedSunset = preferences.getString("sunset_time", null)
+                ?.takeIf { it.isNotBlank() && it != "–" }
             views.setTextViewText(
                 R.id.widget_sunset,
                 context.getString(
                     R.string.widget_sunset,
                     if (
                         hasLocation &&
+                        savedSunset != null &&
                         preferences.getString("sunset_date", null) == localDate &&
-                        preferences.getString("sunset_location", null) == coordinates.cacheKey
+                        WeatherLocation.isNearby(
+                            preferences.getString("sunset_location", null),
+                            coordinates,
+                        )
                     ) {
-                        preferences.getString("sunset_time", "–")
+                        savedSunset
                     } else {
                         "–"
                     },
@@ -713,5 +808,8 @@ class KarlstadGolfWidgetProvider : AppWidgetProvider() {
         private const val YR_PACKAGE = "no.nrk.yr"
         private const val YR_HOMEPAGE = "https://www.yr.no/"
         private const val YR_PENDING_INTENT_OFFSET = 10_000
+        private const val RETRY_REFRESH_REQUEST_CODE = 100
+        private const val PREF_WEATHER_RETRY_COUNT = "weather_retry_count"
+        private val RETRY_DELAYS_MS = longArrayOf(60_000L, 180_000L, 600_000L)
     }
 }

@@ -17,7 +17,11 @@ import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.android.gms.tasks.Tasks
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.round
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 internal data class WeatherCoordinates(val latitude: Double, val longitude: Double) {
     val cacheKey: String
@@ -27,6 +31,35 @@ internal data class WeatherCoordinates(val latitude: Double, val longitude: Doub
 internal const val ACTION_LOCATION_UPDATE = "se.karlstadgk.kgkinfo.LOCATION_UPDATE"
 
 internal object WeatherLocation {
+    fun parseCacheKey(cacheKey: String?): WeatherCoordinates? {
+        val parts = cacheKey?.split(',') ?: return null
+        if (parts.size != 2) return null
+        val latitude = parts[0].toDoubleOrNull() ?: return null
+        val longitude = parts[1].toDoubleOrNull() ?: return null
+        return WeatherCoordinates(latitude, longitude)
+    }
+
+    fun distanceMeters(first: WeatherCoordinates, second: WeatherCoordinates): Double {
+        val earthRadiusMeters = 6_371_000.0
+        val latDelta = Math.toRadians(second.latitude - first.latitude)
+        val lonDelta = Math.toRadians(second.longitude - first.longitude)
+        val firstLat = Math.toRadians(first.latitude)
+        val secondLat = Math.toRadians(second.latitude)
+        val a = sin(latDelta / 2) * sin(latDelta / 2) +
+            cos(firstLat) * cos(secondLat) * sin(lonDelta / 2) * sin(lonDelta / 2)
+        val c = 2 * atan2(sqrt(a), sqrt(1 - a))
+        return earthRadiusMeters * c
+    }
+
+    fun isNearby(
+        cachedKey: String?,
+        target: WeatherCoordinates,
+        maxMeters: Double = LOCATION_CHANGE_METERS.toDouble(),
+    ): Boolean {
+        val cached = parseCacheKey(cachedKey) ?: return false
+        return distanceMeters(cached, target) < maxMeters
+    }
+
     fun hasForegroundPermission(context: Context): Boolean =
         hasFineLocationPermission(context) ||
             context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
@@ -74,7 +107,7 @@ internal object WeatherLocation {
             cancellation.cancel()
             throw error
         } ?: return saved(context)
-        return save(context, location)
+        return save(context, roundedCoordinates(location), onlyIfMoved = true)
     }
 
     @SuppressLint("MissingPermission")
@@ -153,17 +186,29 @@ internal object WeatherLocation {
         longitude = round(location.longitude * COORDINATE_PRECISION) / COORDINATE_PRECISION,
     )
 
-    private fun save(context: Context, coordinates: WeatherCoordinates): WeatherCoordinates {
+    private fun save(
+        context: Context,
+        coordinates: WeatherCoordinates,
+        onlyIfMoved: Boolean = false,
+    ): WeatherCoordinates {
         val oldCoordinates = saved(context)
         val preferences = context.getSharedPreferences(
             WIDGET_DATA_PREFERENCES,
             Context.MODE_PRIVATE,
         )
+        val movedSignificantly = oldCoordinates == null ||
+            distanceMeters(oldCoordinates, coordinates) >= LOCATION_CHANGE_METERS
+        if (onlyIfMoved && !movedSignificantly) {
+            preferences.edit()
+                .putLong("weather_location_updated_at", System.currentTimeMillis())
+                .apply()
+            return checkNotNull(oldCoordinates)
+        }
         val editor = preferences.edit()
             .putString("weather_latitude", "%.4f".format(Locale.ROOT, coordinates.latitude))
             .putString("weather_longitude", "%.4f".format(Locale.ROOT, coordinates.longitude))
             .putLong("weather_location_updated_at", System.currentTimeMillis())
-        if (oldCoordinates?.cacheKey != coordinates.cacheKey) {
+        if (oldCoordinates != null && movedSignificantly) {
             editor.remove("sunset_date")
                 .remove("sunset_time")
                 .remove("sunset_location")
@@ -195,7 +240,7 @@ internal object WeatherLocation {
         )
     }
 
-    private const val LOCATION_TIMEOUT_SECONDS = 8L
+    private const val LOCATION_TIMEOUT_SECONDS = 5L
     private const val MAX_LOCATION_AGE_MILLIS = 15 * 60 * 1000L
     private const val LOCATION_REQUEST_DURATION_MILLIS = 4_000L
     private const val LOCATION_UPDATE_INTERVAL_MILLIS = 15 * 60 * 1000L

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -316,12 +317,17 @@ class WeatherForecastParser {
 }
 
 class WeatherForecastService {
-  WeatherForecastService({http.Client? client, MethodChannel? locationChannel})
-    : _client = client ?? http.Client(),
-      _ownsClient = client == null,
-      _locationChannel =
-          locationChannel ??
-          const MethodChannel('se.karlstadgk.kgkinfo/weather_location');
+  WeatherForecastService({
+    http.Client? client,
+    MethodChannel? locationChannel,
+    int maxAttempts = 3,
+    this._retryDelay = const Duration(milliseconds: 300),
+  }) : _client = client ?? http.Client(),
+       _ownsClient = client == null,
+       _locationChannel =
+           locationChannel ??
+           const MethodChannel('se.karlstadgk.kgkinfo/weather_location'),
+       _maxAttempts = maxAttempts < 1 ? 1 : maxAttempts;
 
   static const _golfClubCoordinates = WeatherCoordinates(59.4145, 13.4471);
   static const _userAgent = 'KGKInfo/1.0 github.com/ostromgren/kgk-info';
@@ -331,6 +337,8 @@ class WeatherForecastService {
   final http.Client _client;
   final bool _ownsClient;
   final MethodChannel _locationChannel;
+  final int _maxAttempts;
+  final Duration _retryDelay;
   final Map<Uri, ({String body, DateTime expiresAt})> _cache = {};
   final Map<String, ({DateTime date, WeatherForecast forecast})>
   _dailyForecasts = {};
@@ -474,15 +482,33 @@ class WeatherForecastService {
     try {
       final forecastUri = _forecastUri(coordinates);
       final sunsetUri = _sunsetUri(coordinates, now);
-      final responses = await Future.wait([
-        _getJson(forecastUri),
-        _getJson(sunsetUri),
+      String? forecastBody;
+      String? sunsetBody;
+      Object? forecastError;
+      Object? sunsetError;
+      await Future.wait([
+        _getJson(forecastUri)
+            .then<void>((value) => forecastBody = value)
+            .catchError((Object error) {
+              forecastError = error;
+            }),
+        _getJson(sunsetUri)
+            .then<void>((value) => sunsetBody = value)
+            .catchError((Object error) {
+              sunsetError = error;
+            }),
       ]);
-      final parsed = WeatherForecastParser.parseForecast(
-        responses[0],
-        now: now,
-      );
-      final sunset = WeatherForecastParser.parseSunset(responses[1]);
+      if (forecastBody == null && sunsetBody == null) {
+        throw forecastError ??
+            sunsetError ??
+            Exception('Kunde inte hämta väderdata.');
+      }
+      final parsed = forecastBody != null
+          ? WeatherForecastParser.parseForecast(forecastBody!, now: now)
+          : WeatherForecastParser.emptyForecastFor(now);
+      final sunset = sunsetBody != null
+          ? WeatherForecastParser.parseSunset(sunsetBody!)
+          : null;
       final cached = _dailyForecasts[title];
       final forecast = WeatherForecastParser.mergeForDay(
         latest: WeatherForecast(periods: parsed.periods, sunset: sunset),
@@ -492,7 +518,13 @@ class WeatherForecastService {
       );
       _dailyForecasts[title] = (date: now, forecast: forecast);
       await _saveForecastHistory();
-      return WeatherForecastResult(title: title, forecast: forecast);
+      return WeatherForecastResult(
+        title: title,
+        forecast: forecast,
+        errorMessage: forecastError != null
+            ? 'Kunde inte uppdatera prognosen: $forecastError'
+            : null,
+      );
     } on Exception catch (error) {
       final cached = _dailyForecasts[title];
       if (cached != null) {
@@ -520,24 +552,60 @@ class WeatherForecastService {
     final cached = _cache[uri];
     if (cached != null && now.isBefore(cached.expiresAt)) return cached.body;
 
-    final response = await _client
-        .get(
-          uri,
-          headers: const {
-            'User-Agent': _userAgent,
-            'Accept': 'application/json',
-          },
-        )
-        .timeout(_requestTimeout);
-    if (response.statusCode != 200 && response.statusCode != 203) {
-      throw http.ClientException(
+    Object? lastError;
+    for (var attempt = 1; attempt <= _maxAttempts; attempt++) {
+      http.Response response;
+      try {
+        response = await _client
+            .get(
+              uri,
+              headers: const {
+                'User-Agent': _userAgent,
+                'Accept': 'application/json',
+              },
+            )
+            .timeout(_requestTimeout);
+      } on TimeoutException catch (error) {
+        if (attempt >= _maxAttempts) rethrow;
+        lastError = error;
+        if (_retryDelay > Duration.zero) {
+          await Future<void>.delayed(_retryDelay * attempt);
+        }
+        continue;
+      } on http.ClientException catch (error) {
+        if (attempt >= _maxAttempts) rethrow;
+        lastError = error;
+        if (_retryDelay > Duration.zero) {
+          await Future<void>.delayed(_retryDelay * attempt);
+        }
+        continue;
+      }
+      if (response.statusCode == 200 || response.statusCode == 203) {
+        _cache[uri] = (
+          body: response.body,
+          expiresAt: DateTime.now().add(_cacheDuration),
+        );
+        return response.body;
+      }
+      final error = http.ClientException(
         'MET Norway svarade med HTTP ${response.statusCode}.',
         uri,
       );
+      if (!_isRetryableStatus(response.statusCode) || attempt >= _maxAttempts) {
+        throw error;
+      }
+      lastError = error;
+      if (_retryDelay > Duration.zero) {
+        await Future<void>.delayed(_retryDelay * attempt);
+      }
     }
-    _cache[uri] = (body: response.body, expiresAt: now.add(_cacheDuration));
-    return response.body;
+    throw lastError!;
   }
+
+  static bool _isRetryableStatus(int statusCode) =>
+      statusCode == 408 ||
+      statusCode == 429 ||
+      (statusCode >= 500 && statusCode <= 504);
 
   static Uri _forecastUri(WeatherCoordinates coordinates) =>
       Uri.https('api.met.no', '/weatherapi/locationforecast/2.0/complete', {

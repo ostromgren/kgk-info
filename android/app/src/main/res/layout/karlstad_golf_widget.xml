@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="wrap_content">
 
     <ImageView
         android:id="@+id/widget_background"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_alignTop="@+id/widget_content"
+        android:layout_alignBottom="@+id/widget_content"
         android:contentDescription="@null"
         android:scaleType="fitXY"
         android:src="@drawable/karlstad_golf_widget_background"/>
@@ -14,7 +16,7 @@
     <LinearLayout
         android:id="@+id/widget_content"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
         android:gravity="top"
         android:orientation="vertical"
         android:padding="16dp">
@@ -608,7 +610,7 @@
             android:id="@+id/widget_weather_sunset"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="8dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -630,4 +632,4 @@
                 android:textSize="13sp"/>
         </LinearLayout>
     </LinearLayout>
-</FrameLayout>
+</RelativeLayout>

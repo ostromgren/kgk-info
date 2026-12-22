@@ -1,5 +1,6 @@
 package se.karlstadgk.kgkinfo
 
+import java.io.IOException
 import java.util.Calendar
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
@@ -214,6 +215,70 @@ class WidgetWeatherParserTest {
             periods.map { it.label },
         )
         assertEquals(listOf(5, 7, 9, null), periods.map { it.averageTemperatureC })
+    }
+
+    @Test
+    fun retriesTransientWeatherFailuresWithBackoff() {
+        var attempts = 0
+        val delays = mutableListOf<Long>()
+        val result = executeWithRetry(
+            maxAttempts = 3,
+            backoffMillis = longArrayOf(300L, 700L),
+            clock = { 1_000L },
+            sleep = { delays += it },
+        ) {
+            attempts += 1
+            if (attempts < 3) throw IOException("temporary failure")
+            "ok"
+        }
+
+        assertEquals("ok", result)
+        assertEquals(3, attempts)
+        assertEquals(listOf(300L, 700L), delays)
+    }
+
+    @Test
+    fun doesNotRetryNonRetryableErrorsOrBeyondDeadline() {
+        var nonRetryableAttempts = 0
+        try {
+            executeWithRetry(maxAttempts = 3, sleep = {}) {
+                nonRetryableAttempts += 1
+                throw IllegalStateException("HTTP 404")
+            }
+        } catch (_: IllegalStateException) {
+            // Expected.
+        }
+        assertEquals(1, nonRetryableAttempts)
+
+        var budgetAttempts = 0
+        try {
+            executeWithRetry(
+                maxAttempts = 3,
+                backoffMillis = longArrayOf(500L, 700L),
+                deadlineMillis = 1_200L,
+                clock = { 1_000L },
+                sleep = {},
+            ) {
+                budgetAttempts += 1
+                throw RetryableHttpException(503)
+            }
+        } catch (_: RetryableHttpException) {
+            // Expected.
+        }
+        assertEquals(1, budgetAttempts)
+        assertTrue(isRetryableHttpStatus(429))
+        assertTrue(isRetryableHttpStatus(503))
+        assertFalse(isRetryableHttpStatus(404))
+        assertFalse(isRetryableHttpStatus(400))
+    }
+
+    @Test
+    fun treatsNearbyCoordinatesAsMatchingLocation() {
+        val club = WeatherCoordinates(59.4145, 13.4471)
+        assertTrue(WeatherLocation.isNearby("59.4146,13.4472", club))
+        assertFalse(WeatherLocation.isNearby("59.4300,13.4471", club))
+        assertFalse(WeatherLocation.isNearby(null, club))
+        assertFalse(WeatherLocation.isNearby("invalid", club))
     }
 
     private fun sample(
