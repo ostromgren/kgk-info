@@ -70,12 +70,33 @@ class WidgetWeatherParserTest {
     @Test
     fun parsesWindGustsFromMetInstantDetails() {
         val samples = WidgetWeatherParser.parseSamples(
-            """{"properties":{"timeseries":[{"time":"2026-12-20T06:00:00Z","data":{"instant":{"details":{"air_temperature":4.0,"wind_speed":2.5,"wind_speed_of_gust":7.4}}}}]}}""",
+            """{"properties":{"timeseries":[{"time":"2026-12-20T06:00:00Z","data":{"instant":{"details":{"air_temperature":4.0,"wind_speed":2.5,"wind_speed_of_gust":7.4}},"next_1_hours":{"summary":{"symbol_code":"rain"},"details":{"precipitation_amount":1.2}}}}]}}""",
         )
 
         assertEquals(1, samples.size)
         assertEquals(2.5, samples.single().windSpeedMps)
         assertEquals(7.4, samples.single().windGustMps)
+        assertEquals(1.2, samples.single().precipitationMm)
+    }
+
+    @Test
+    fun sumsPrecipitationPerIntervalAndRoundTripsEncoding() {
+        val samples = listOf(
+            sample(6, 4.0, "rain", precipitationMm = 0.4),
+            sample(7, 5.0, "rain", precipitationMm = 0.85),
+            sample(10, 6.0, "clearsky_day"),
+        )
+        val decoded = WidgetWeatherParser.decodeSamples(WidgetWeatherParser.encodeSamples(samples))
+        assertEquals(samples, decoded)
+
+        val periods = WidgetWeatherParser.summarize(decoded, nowMillis = time(6))
+        assertEquals(1.3, periods[0].totalPrecipitationMm)
+        assertNull(periods[1].totalPrecipitationMm)
+
+        val legacyDecoded = WidgetWeatherParser.decodeSamples(
+            """[{"time":${time(6)},"temperature":4.0,"symbol":"rain"}]""",
+        )
+        assertNull(legacyDecoded.single().precipitationMm)
     }
 
     @Test
@@ -288,6 +309,7 @@ class WidgetWeatherParserTest {
         dayOfMonth: Int = 20,
         windSpeed: Double? = null,
         windGust: Double? = null,
+        precipitationMm: Double? = null,
     ) = WeatherSample(
         timeMillis = Calendar.getInstance(deviceTimeZone).apply {
             clear()
@@ -297,6 +319,7 @@ class WidgetWeatherParserTest {
         symbolCode = symbolCode,
         windSpeedMps = windSpeed,
         windGustMps = windGust,
+        precipitationMm = precipitationMm,
     )
 
     private fun time(hour: Int, dayOfMonth: Int = 20): Long =

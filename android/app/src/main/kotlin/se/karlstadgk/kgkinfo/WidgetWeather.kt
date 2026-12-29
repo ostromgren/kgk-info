@@ -15,6 +15,7 @@ internal data class WeatherSample(
     val symbolCode: String?,
     val windSpeedMps: Double? = null,
     val windGustMps: Double? = null,
+    val precipitationMm: Double? = null,
 )
 
 internal data class WeatherPeriod(
@@ -23,6 +24,7 @@ internal data class WeatherPeriod(
     val condition: WeatherCondition,
     val averageWindSpeedMps: Double? = null,
     val averageWindGustMps: Double? = null,
+    val totalPrecipitationMm: Double? = null,
 )
 
 internal enum class WeatherCondition(
@@ -63,6 +65,9 @@ internal object WidgetWeatherParser {
                 val symbolCode = symbolCode(data)
                 val windSpeed = details.opt("wind_speed") as? Number
                 val windGust = details.opt("wind_speed_of_gust") as? Number
+                val precipitation = data.optJSONObject("next_1_hours")
+                    ?.optJSONObject("details")
+                    ?.opt("precipitation_amount") as? Number
                 add(
                     WeatherSample(
                         timeMillis = parseTimestamp(entry.getString("time")),
@@ -70,6 +75,7 @@ internal object WidgetWeatherParser {
                         symbolCode = symbolCode,
                         windSpeedMps = windSpeed?.toDouble(),
                         windGustMps = windGust?.toDouble(),
+                        precipitationMm = precipitation?.toDouble(),
                     ),
                 )
             }
@@ -129,7 +135,8 @@ internal object WidgetWeatherParser {
                     .put("temperature", sample.airTemperatureC)
                     .put("symbol", sample.symbolCode ?: JSONObject.NULL)
                     .put("windSpeed", sample.windSpeedMps ?: JSONObject.NULL)
-                    .put("windGust", sample.windGustMps ?: JSONObject.NULL),
+                    .put("windGust", sample.windGustMps ?: JSONObject.NULL)
+                    .put("precipitation", sample.precipitationMm ?: JSONObject.NULL),
             )
         }
     }.toString()
@@ -150,6 +157,7 @@ internal object WidgetWeatherParser {
                         },
                         windSpeedMps = (sample.opt("windSpeed") as? Number)?.toDouble(),
                         windGustMps = (sample.opt("windGust") as? Number)?.toDouble(),
+                        precipitationMm = (sample.opt("precipitation") as? Number)?.toDouble(),
                     ),
                 )
             }
@@ -185,12 +193,17 @@ internal object WidgetWeatherParser {
                 .average()
                 .takeIf(Double::isFinite)
                 ?.let { (it * 10).roundToInt() / 10.0 }
+            val totalPrecipitation = periodSamples.mapNotNull(WeatherSample::precipitationMm)
+                .takeIf(List<Double>::isNotEmpty)
+                ?.sum()
+                ?.let { (it * 10).roundToInt() / 10.0 }
             WeatherPeriod(
                 label = window.label,
                 averageTemperatureC = average,
                 condition = condition,
                 averageWindSpeedMps = averageWindSpeed,
                 averageWindGustMps = averageWindGust,
+                totalPrecipitationMm = totalPrecipitation,
             )
         }
 

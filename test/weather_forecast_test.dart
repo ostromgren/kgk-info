@@ -28,6 +28,7 @@ void main() {
                 'rain',
                 windSpeed: 3.2,
                 windGust: 6.1,
+                precipitationMm: 0.4,
               ),
               _sample(
                 DateTime(2026, 6, 20, 17, 30),
@@ -35,6 +36,7 @@ void main() {
                 'rain',
                 windSpeed: 4.2,
                 windGust: 8.1,
+                precipitationMm: 0.85,
               ),
               _sample(DateTime(2026, 6, 20, 18), 18, 'clearsky_night'),
               _sample(DateTime(2026, 6, 20, 22), 22, 'rain'),
@@ -67,6 +69,8 @@ void main() {
       expect(forecast.periods, hasLength(4));
       expect(forecast.periods[0].averageWindSpeedMps, 3.7);
       expect(forecast.periods[0].averageWindGustMps, 7.1);
+      expect(forecast.periods[0].totalPrecipitationMm, 1.3);
+      expect(forecast.periods[1].totalPrecipitationMm, isNull);
     });
 
     test('keeps exactly four rolling intervals at 07:00', () {
@@ -151,6 +155,7 @@ void main() {
             averageTemperatureC: 8,
             condition: WeatherCondition.rain,
             startsAt: DateTime(2026, 6, 20, 14),
+            totalPrecipitationMm: 2.4,
           ),
           WeatherPeriod(
             label: '18–22',
@@ -222,6 +227,7 @@ void main() {
         WeatherCondition.clear,
         WeatherCondition.partlyCloudy,
       ]);
+      expect(sameDay.periods.first.totalPrecipitationMm, 2.4);
       expect(sameDay.sunset, '21:42');
 
       final nextDay = WeatherForecastParser.mergeForDay(
@@ -283,6 +289,7 @@ void main() {
               'temperature': period.averageTemperatureC,
               'condition': period.condition.name,
               'startsAt': period.startsAt!.toIso8601String(),
+              'precipitation': 0.5,
             },
         ],
       },
@@ -315,7 +322,14 @@ void main() {
         return http.Response(
           jsonEncode({
             'properties': {
-              'timeseries': [_sample(DateTime(2026, 6, 20, 14), 20, 'rain')],
+              'timeseries': [
+                _sample(
+                  DateTime(2026, 6, 20, 14),
+                  20,
+                  'rain',
+                  precipitationMm: 1.2,
+                ),
+              ],
             },
           }),
           200,
@@ -351,6 +365,12 @@ void main() {
         (period) => (period as Map<String, dynamic>)['temperature'],
       ),
       [20, 9, 10, 11],
+    );
+    expect(
+      savedPeriods.map(
+        (period) => (period as Map<String, dynamic>)['precipitation'],
+      ),
+      [1.2, 0.5, 0.5, 0.5],
     );
 
     requestsFail = true;
@@ -475,6 +495,7 @@ void main() {
             condition: WeatherCondition.clear,
             averageWindSpeedMps: 3.4,
             averageWindGustMps: 6.7,
+            totalPrecipitationMm: 1.2,
           ),
       ],
       sunset: '21:42',
@@ -497,11 +518,15 @@ void main() {
     expect(find.text('Karlstad GK'), findsOneWidget);
     expect(find.text('06–10'), findsNWidgets(2));
     expect(find.text('Solnedgång 21:42'), findsNWidgets(2));
-    expect(find.text('3.4(6.7)'), findsNWidgets(8));
-    expect(find.text('m/s'), findsNWidgets(8));
-    final windDataTop = tester.getTopLeft(find.text('3.4(6.7)').first).dy;
-    final windUnitTop = tester.getTopLeft(find.text('m/s').first).dy;
-    expect(windUnitTop, greaterThan(windDataTop));
+    expect(find.text('3.4(6.7) m/s'), findsNWidgets(8));
+    expect(find.text('1.2 mm'), findsNWidgets(8));
+    final windText = tester.widget<Text>(find.text('3.4(6.7) m/s').first);
+    final precipitationText = tester.widget<Text>(find.text('1.2 mm').first);
+    expect(windText.style?.fontSize, 9);
+    expect(precipitationText.style?.fontSize, 9);
+    final windTop = tester.getTopLeft(find.text('3.4(6.7) m/s').first).dy;
+    final precipitationTop = tester.getTopLeft(find.text('1.2 mm').first).dy;
+    expect(precipitationTop, greaterThan(windTop));
     expect(find.text('MET Norway'), findsNothing);
   });
 
@@ -586,6 +611,7 @@ Map<String, Object> _sample(
   String symbol, {
   double? windSpeed,
   double? windGust,
+  double? precipitationMm,
 }) => {
   'time': localTime.toUtc().toIso8601String(),
   'data': {
@@ -598,6 +624,8 @@ Map<String, Object> _sample(
     },
     'next_1_hours': {
       'summary': {'symbol_code': symbol},
+      if (precipitationMm != null)
+        'details': {'precipitation_amount': precipitationMm},
     },
   },
 };

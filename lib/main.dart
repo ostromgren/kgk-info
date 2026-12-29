@@ -415,6 +415,7 @@ class _WeatherPeriodView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final detailStyle = theme.textTheme.bodySmall?.copyWith(fontSize: 9);
     return Column(
       children: [
         Text(period.label, style: theme.textTheme.bodySmall),
@@ -433,17 +434,27 @@ class _WeatherPeriodView extends StatelessWidget {
         ),
         if (period.averageWindSpeedMps != null ||
             period.averageWindGustMps != null)
-          Column(
-            children: [
-              Text(
-                '${period.averageWindSpeedMps?.toStringAsFixed(1) ?? '–'}'
-                '(${period.averageWindGustMps?.toStringAsFixed(1) ?? '–'})',
-                style: theme.textTheme.bodySmall,
-                textAlign: TextAlign.center,
-              ),
-              Text('m/s', style: theme.textTheme.bodySmall),
-            ],
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '${period.averageWindSpeedMps?.toStringAsFixed(1) ?? '–'}'
+              '(${period.averageWindGustMps?.toStringAsFixed(1) ?? '–'}) m/s',
+              style: detailStyle,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+            ),
           ),
+        if (period.totalPrecipitationMm != null) ...[
+          if (period.averageWindSpeedMps != null ||
+              period.averageWindGustMps != null)
+            const SizedBox(height: 1),
+          Text(
+            '${period.totalPrecipitationMm!.toStringAsFixed(1)} mm',
+            style: detailStyle,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+          ),
+        ],
       ],
     );
   }

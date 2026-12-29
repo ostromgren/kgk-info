@@ -145,6 +145,12 @@ class KarlstadGolfWidgetProvider : AppWidgetProvider() {
             R.id.widget_weather_wind_2,
             R.id.widget_weather_wind_3,
         )
+        private val weatherPrecipitationIds = listOf(
+            R.id.widget_weather_precipitation_0,
+            R.id.widget_weather_precipitation_1,
+            R.id.widget_weather_precipitation_2,
+            R.id.widget_weather_precipitation_3,
+        )
         private val weatherImageIds = listOf(
             R.id.widget_weather_image_0,
             R.id.widget_weather_image_1,
@@ -744,6 +750,15 @@ class KarlstadGolfWidgetProvider : AppWidgetProvider() {
                             windSpeed?.let { "%.1f".format(Locale.ROOT, it) } ?: "–",
                             windGust?.let { "%.1f".format(Locale.ROOT, it) } ?: "–",
                         )
+                    } else {
+                        "–"
+                    },
+                )
+                val precipitation = period?.totalPrecipitationMm
+                views.setTextViewText(
+                    weatherPrecipitationIds[index],
+                    if (weatherMatchesLocation && precipitation != null) {
+                        String.format(Locale.ROOT, "%.1f mm", precipitation)
                     } else {
                         "–"
                     },

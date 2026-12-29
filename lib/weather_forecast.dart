@@ -33,6 +33,7 @@ class WeatherPeriod {
     this.startsAt,
     this.averageWindSpeedMps,
     this.averageWindGustMps,
+    this.totalPrecipitationMm,
   });
 
   final String label;
@@ -41,6 +42,7 @@ class WeatherPeriod {
   final DateTime? startsAt;
   final double? averageWindSpeedMps;
   final double? averageWindGustMps;
+  final double? totalPrecipitationMm;
 }
 
 class WeatherForecast {
@@ -114,6 +116,9 @@ class WeatherForecastParser {
           averageWindGustMps:
               currentPeriod.averageWindGustMps ??
               previousPeriod.averageWindGustMps,
+          totalPrecipitationMm:
+              currentPeriod.totalPrecipitationMm ??
+              previousPeriod.totalPrecipitationMm,
         );
       }).toList(),
       sunset:
@@ -167,6 +172,9 @@ class WeatherForecastParser {
       if (temperature is! num) continue;
       final windSpeed = details?['wind_speed'];
       final windGust = details?['wind_speed_of_gust'];
+      final next1Hours = data['next_1_hours'] as Map<String, dynamic>?;
+      final next1HoursDetails = next1Hours?['details'] as Map<String, dynamic>?;
+      final precipitation = next1HoursDetails?['precipitation_amount'];
 
       samples.add(
         _WeatherSample(
@@ -175,6 +183,9 @@ class WeatherForecastParser {
           condition: _conditionFor(_symbolCode(data)),
           windSpeedMps: windSpeed is num ? windSpeed.toDouble() : null,
           windGustMps: windGust is num ? windGust.toDouble() : null,
+          precipitationMm: precipitation is num
+              ? precipitation.toDouble()
+              : null,
         ),
       );
     }
@@ -197,6 +208,13 @@ class WeatherForecastParser {
           .map((sample) => sample.windGustMps)
           .whereType<double>()
           .average;
+      final precipitationValues = intervalSamples
+          .map((sample) => sample.precipitationMm)
+          .whereType<double>()
+          .toList();
+      final totalPrecipitation = precipitationValues.isEmpty
+          ? null
+          : (precipitationValues.reduce((a, b) => a + b) * 10).round() / 10;
       return WeatherPeriod(
         label: _labelFor(startsAt),
         averageTemperatureC: average,
@@ -208,6 +226,7 @@ class WeatherForecastParser {
         averageWindGustMps: averageWindGust.isFinite
             ? (averageWindGust * 10).round() / 10
             : null,
+        totalPrecipitationMm: totalPrecipitation,
       );
     });
 
@@ -392,6 +411,8 @@ class WeatherForecastService {
                 startsAt: DateTime.parse(period['startsAt'] as String),
                 averageWindSpeedMps: (period['windSpeed'] as num?)?.toDouble(),
                 averageWindGustMps: (period['windGust'] as num?)?.toDouble(),
+                totalPrecipitationMm: (period['precipitation'] as num?)
+                    ?.toDouble(),
               ),
             )
             .toList();
@@ -433,6 +454,7 @@ class WeatherForecastService {
                 'startsAt': period.startsAt?.toIso8601String(),
                 'windSpeed': period.averageWindSpeedMps,
                 'windGust': period.averageWindGustMps,
+                'precipitation': period.totalPrecipitationMm,
               },
           ],
         },
@@ -647,6 +669,7 @@ class _WeatherSample {
     required this.condition,
     required this.windSpeedMps,
     required this.windGustMps,
+    required this.precipitationMm,
   });
 
   final int periodIndex;
@@ -654,6 +677,7 @@ class _WeatherSample {
   final WeatherCondition condition;
   final double? windSpeedMps;
   final double? windGustMps;
+  final double? precipitationMm;
 }
 
 bool _sameLocalDate(DateTime a, DateTime b) =>

@@ -259,6 +259,16 @@
                     android:includeFontPadding="false"
                     android:textColor="#CCFFFFFF"
                     android:textSize="9sp"/>
+
+                <TextView
+                    android:id="@+id/widget_weather_precipitation_0"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:textColor="#CCFFFFFF"
+                    android:textSize="9sp"/>
             </LinearLayout>
 
             <LinearLayout
@@ -313,6 +323,16 @@
                     android:id="@+id/widget_weather_wind_1"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:textColor="#CCFFFFFF"
+                    android:textSize="9sp"/>
+
+                <TextView
+                    android:id="@+id/widget_weather_precipitation_1"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
                     android:gravity="center"
                     android:includeFontPadding="false"
                     android:textColor="#CCFFFFFF"
@@ -375,6 +395,16 @@
                     android:includeFontPadding="false"
                     android:textColor="#CCFFFFFF"
                     android:textSize="9sp"/>
+
+                <TextView
+                    android:id="@+id/widget_weather_precipitation_2"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:textColor="#CCFFFFFF"
+                    android:textSize="9sp"/>
             </LinearLayout>
 
             <LinearLayout
@@ -429,6 +459,16 @@
                     android:id="@+id/widget_weather_wind_3"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:textColor="#CCFFFFFF"
+                    android:textSize="9sp"/>
+
+                <TextView
+                    android:id="@+id/widget_weather_precipitation_3"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
                     android:gravity="center"
                     android:includeFontPadding="false"
                     android:textColor="#CCFFFFFF"
